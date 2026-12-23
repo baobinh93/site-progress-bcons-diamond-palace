@@ -167,6 +167,8 @@ function App() {
   const [pinTitleDraft, setPinTitleDraft] = useState("");
   const stageRef = useRef(null);
   const wrapRef = useRef(null);
+  const creatingPinRef = useRef(false);
+  const lastPinTapRef = useRef(0);
   const image = usePlanImage(floorplans[floor - 1]?.image_url || PLAN_IMAGE);
   const role = profile?.role || "guest";
   const canEdit = role === "admin" || role === "employee";
@@ -330,53 +332,70 @@ function App() {
   }
   async function handleStageClick(e) {
     if (!adding || !canEdit || !image) return;
-    if (isSupabaseConfigured && session && !currentFloor?.id) {
-      setNotice(
-        "Chưa có bản ghi mặt bằng trong Supabase. Hãy chạy file migration SQL.",
-      );
-      return;
-    }
-    const p = e.target.getStage().getPointerPosition();
-    const x = (p.x - pan.x - imageX * zoom) / (fitted.width * zoom);
-    const y = (p.y - pan.y - imageY * zoom) / (fitted.height * zoom);
-    if (x < 0 || x > 1 || y < 0 || y > 1) return;
-    const code = `P${String(pins.length + 1).padStart(2, "0")}`;
-    if (isSupabaseConfigured && session && currentFloor?.id) {
-      const { data, error } = await supabase
-        .from("pins")
-        .insert({
-          floorplan_id: currentFloor.id,
+    const now = Date.now();
+    if (creatingPinRef.current || now - lastPinTapRef.current < 500) return;
+    lastPinTapRef.current = now;
+    creatingPinRef.current = true;
+
+    try {
+      if (isSupabaseConfigured && session && !currentFloor?.id) {
+        setNotice(
+          "Chưa có bản ghi mặt bằng trong Supabase. Hãy chạy file migration SQL.",
+        );
+        return;
+      }
+      const p = e.target.getStage().getPointerPosition();
+      const x = (p.x - pan.x - imageX * zoom) / (fitted.width * zoom);
+      const y = (p.y - pan.y - imageY * zoom) / (fitted.height * zoom);
+      if (x < 0 || x > 1 || y < 0 || y > 1) return;
+
+      // Lấy số lớn nhất đã dùng trên mặt bằng này để mã mới không bị trùng
+      // hoặc thay đổi khi xóa một Pin cũ.
+      const highestPinNumber = pins.reduce((highest, pin) => {
+        const match = String(pin.code || "").match(/(\d+)$/);
+        return match ? Math.max(highest, Number(match[1])) : highest;
+      }, 0);
+      const code = `P${String(highestPinNumber + 1).padStart(2, "0")}`;
+
+      if (isSupabaseConfigured && session && currentFloor?.id) {
+        const { data, error } = await supabase
+          .from("pins")
+          .insert({
+            floorplan_id: currentFloor.id,
+            code,
+            title: `Vị trí ${code}`,
+            x,
+            y,
+            created_by: session.user.id,
+          })
+          .select("*, photos(*)")
+          .single();
+        if (error) {
+          setNotice("Không tạo được Pin: " + error.message);
+          return;
+        }
+        updatePinList([
+          ...pins,
+          { ...data, x: Number(data.x), y: Number(data.y), photos: [] },
+        ]);
+        setSelectedId(data.id);
+      } else {
+        const pin = {
+          id: crypto.randomUUID(),
           code,
           title: `Vị trí ${code}`,
           x,
           y,
-          created_by: session.user.id,
-        })
-        .select("*, photos(*)")
-        .single();
-      if (error) {
-        setNotice("Không tạo được Pin: " + error.message);
-        return;
+          photos: [],
+        };
+        updatePinList([...pins, pin]);
+        setSelectedId(pin.id);
       }
-      updatePinList([
-        ...pins,
-        { ...data, x: Number(data.x), y: Number(data.y), photos: [] },
-      ]);
-      setSelectedId(data.id);
-    } else {
-      const pin = {
-        id: crypto.randomUUID(),
-        code,
-        title: `Vị trí ${code}`,
-        x,
-        y,
-        photos: [],
-      };
-      updatePinList([...pins, pin]);
-      setSelectedId(pin.id);
+      setAdding(false);
+      setNotice(`Đã tạo ${code}`);
+    } finally {
+      creatingPinRef.current = false;
     }
-    setAdding(false);
-    setNotice(`Đã tạo ${code}`);
   }
   function startEditPinTitle() {
     if (!selectedPin || !canEdit) return;
@@ -755,20 +774,20 @@ function App() {
                       }
                     >
                       <Circle
-                        radius={selectedId === pin.id ? 17 : 14}
+                        radius={selectedId === pin.id ? 20 : 18}
                         fill={selectedId === pin.id ? "#e66b38" : "#1e7184"}
                         stroke="#fff"
                         strokeWidth={3}
                       />
                       <Text
-                        text={String(i + 1)}
-                        fontSize={12}
+                        text={pin.code || String(i + 1)}
+                        fontSize={9}
                         fontStyle="bold"
                         fill="#fff"
-                        width={28}
-                        height={28}
-                        offsetX={14}
-                        offsetY={6}
+                        width={38}
+                        height={38}
+                        offsetX={19}
+                        offsetY={5}
                         align="center"
                         listening={false}
                       />
@@ -798,7 +817,18 @@ function App() {
                 <div className="detail-title">
                   <div>
                     <span className="eyebrow">CHI TIẾT VỊ TRÍ</span>
-                    <h2>{selectedPin.code || selectedPin.id}</h2>
+                    <h2>{selectedPin.title || "Chưa đặt tên"}</h2>
+                    <small
+                      style={{
+                        display: "block",
+                        marginTop: "4px",
+                        fontSize: "12px",
+                        fontWeight: 500,
+                        opacity: 0.7,
+                      }}
+                    >
+                      Mã Pin: {selectedPin.code || selectedPin.id}
+                    </small>
                     {editingPinTitle ? (
                       <form className="edit-pin-title" onSubmit={savePinTitle}>
                         <input
@@ -824,7 +854,6 @@ function App() {
                       </form>
                     ) : (
                       <>
-                        <p>{selectedPin.title || "Chưa đặt tên"}</p>
                         {canEdit && (
                           <button
                             type="button"
