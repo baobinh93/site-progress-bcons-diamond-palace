@@ -151,6 +151,7 @@ function App() {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [stageSize, setStageSize] = useState({ width: 800, height: 540 });
+  const [isMobile, setIsMobile] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [showUsers, setShowUsers] = useState(false);
@@ -169,6 +170,15 @@ function App() {
   const wrapRef = useRef(null);
   const creatingPinRef = useRef(false);
   const lastPinTapRef = useRef(0);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(max-width: 768px)");
+    const updateMobile = () => setIsMobile(mediaQuery.matches);
+    updateMobile();
+    mediaQuery.addEventListener?.("change", updateMobile);
+    return () => mediaQuery.removeEventListener?.("change", updateMobile);
+  }, []);
+
   const image = usePlanImage(floorplans[floor - 1]?.image_url || PLAN_IMAGE);
   const role = profile?.role || "guest";
   const canEdit = role === "admin" || role === "employee";
@@ -720,7 +730,11 @@ function App() {
                 >
                   {adding ? "Chạm vào bản vẽ để đặt Pin" : "+ Tạo Pin mới"}
                 </button>
-                <span>Kéo sơ đồ để di chuyển · Chạm Pin để xem ảnh</span>
+                <span>
+                  {isMobile
+                    ? "Sơ đồ cố định · Chạm Pin để xem ảnh"
+                    : "Kéo sơ đồ để di chuyển · Chạm Pin để xem ảnh"}
+                </span>
               </div>
             )}
             <div
@@ -731,7 +745,7 @@ function App() {
                 ref={stageRef}
                 width={stageSize.width}
                 height={stageSize.height}
-                draggable={!adding}
+                draggable={!isMobile && !adding}
                 x={pan.x}
                 y={pan.y}
                 scaleX={zoom}
