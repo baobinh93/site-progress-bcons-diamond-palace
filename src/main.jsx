@@ -11,7 +11,7 @@ import {
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import "./styles.css";
 
-const PLAN_IMAGE = "/floorplan-demo.png";
+const PLAN_IMAGE = `${import.meta.env.BASE_URL}floorplan-demo.png`;
 const PROJECT_ID = import.meta.env.VITE_PROJECT_ID || null;
 
 const PROJECT_LOCATION = "Nhà hàng tiệc cưới Bcons Diamond Palace";
