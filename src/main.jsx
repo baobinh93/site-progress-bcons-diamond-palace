@@ -269,14 +269,25 @@ function App() {
     if (!wrapRef.current) return;
     const obs = new ResizeObserver((entries) => {
       const w = entries[0].contentRect.width;
+      const isMobile = window.matchMedia("(max-width: 800px)").matches;
+
+      // Trên điện thoại: giữ nguyên tỷ lệ ảnh và cho sơ đồ vừa đúng bề ngang.
+      // Trên màn hình lớn: giữ chiều cao khung như giao diện hiện tại.
+      const mobileHeight =
+        image?.width && image?.height
+          ? Math.round((w * image.height) / image.width)
+          : Math.max(220, w * 0.68);
+
       setStageSize({
         width: w,
-        height: Math.max(330, Math.min(650, w * 0.68)),
+        height: isMobile
+          ? Math.max(180, Math.min(900, mobileHeight))
+          : Math.max(330, Math.min(650, w * 0.68)),
       });
     });
     obs.observe(wrapRef.current);
     return () => obs.disconnect();
-  }, []);
+  }, [image]);
   const fitted = useMemo(() => {
     if (!image) return { width: stageSize.width, height: stageSize.height };
     const ratio = Math.min(
