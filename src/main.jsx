@@ -241,7 +241,9 @@ function App() {
     };
   }, [session]);
   useEffect(() => {
-    if (!isSupabaseConfigured || !session?.user) return;
+    // Public read: load floorplans, pins and photos for guests as well as signed-in users.
+    // Supabase RLS must separately allow anon SELECT on these read-only tables.
+    if (!isSupabaseConfigured) return;
     let alive = true;
     setMapReady(false);
     (async () => {
