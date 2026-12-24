@@ -138,6 +138,7 @@ function App() {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
+  const [mapReady, setMapReady] = useState(!isSupabaseConfigured);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
@@ -172,7 +173,7 @@ function App() {
   const lastPinTapRef = useRef(0);
 
   useEffect(() => {
-    const mediaQuery = window.matchMedia("(max-width: 768px)");
+    const mediaQuery = window.matchMedia("(max-width: 800px)");
     const updateMobile = () => setIsMobile(mediaQuery.matches);
     updateMobile();
     mediaQuery.addEventListener?.("change", updateMobile);
@@ -190,17 +191,28 @@ function App() {
     if (!isSupabaseConfigured) return;
     let alive = true;
     supabase.auth.getSession().then(({ data }) => {
-      if (alive) {
-        setSession(data.session);
-        if (!data.session) setAuthReady(true);
+      if (!alive) return;
+      setSession(data.session);
+      if (data.session) {
+        setAuthReady(false);
+        setMapReady(false);
+      } else {
+        setProfile(null);
+        setAuthReady(true);
+        setMapReady(true);
       }
     });
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, next) => {
         setSession(next);
-        if (!next) {
+        if (next) {
+          // Reset readiness immediately; profile/map must finish loading after login.
+          setAuthReady(false);
+          setMapReady(false);
+        } else {
           setProfile(null);
           setAuthReady(true);
+          setMapReady(true);
         }
       },
     );
@@ -212,6 +224,7 @@ function App() {
   useEffect(() => {
     if (!isSupabaseConfigured || !session?.user) return;
     let alive = true;
+    setAuthReady(false);
     (async () => {
       const { data, error } = await supabase
         .from("profiles")
@@ -228,86 +241,121 @@ function App() {
     };
   }, [session]);
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured || !session?.user) return;
+    let alive = true;
+    setMapReady(false);
     (async () => {
-      const [{ data: fp, error: fpErr }, { data: project }] = await Promise.all(
-        [
-          supabase.from("floorplans").select("*").order("sort_order"),
-          supabase.from("projects").select("id").limit(1).maybeSingle(),
-        ],
-      );
-      if (fpErr) {
-        setNotice("Lỗi tải mặt bằng: " + fpErr.message);
-        return;
-      }
-      setFloorplans(fp || []);
-      const projectId = PROJECT_ID || project?.id;
-      if (projectId) {
-        const { data: rows, error } = await supabase
-          .from("pins")
-          .select("*, photos(*)")
-          .order("created_at", { ascending: true });
-        if (error) {
-          setNotice("Lỗi tải Pin: " + error.message);
+      try {
+        const [{ data: fp, error: fpErr }, { data: project }] =
+          await Promise.all([
+            supabase.from("floorplans").select("*").order("sort_order"),
+            supabase.from("projects").select("id").limit(1).maybeSingle(),
+          ]);
+        if (!alive) return;
+        if (fpErr) {
+          setNotice("Lỗi tải mặt bằng: " + fpErr.message);
           return;
         }
-        const map = { 1: [], 2: [] };
-        (fp || []).forEach((f, i) => {
-          map[i + 1] = (rows || [])
-            .filter((pin) => pin.floorplan_id === f.id)
-            .map((pin) => ({
-              ...pin,
-              x: Number(pin.x),
-              y: Number(pin.y),
-              code: pin.code,
-              photos: (pin.photos || [])
-                .map((photo) => ({
-                  ...photo,
-                  url: photo.image_url,
-                  author_name: photo.uploaded_by_name || "Thành viên",
-                }))
-                .sort(
-                  (a, b) =>
-                    new Date(b.created_at || 0) - new Date(a.created_at || 0),
-                ),
-            }));
-        });
-        setPinsByFloor(map);
-        setSelectedId(map[1]?.[0]?.id || null);
+        setFloorplans(fp || []);
+        const projectId = PROJECT_ID || project?.id;
+        if (projectId) {
+          const { data: rows, error } = await supabase
+            .from("pins")
+            .select("*, photos(*)")
+            .order("created_at", { ascending: true });
+          if (!alive) return;
+          if (error) {
+            setNotice("Lỗi tải Pin: " + error.message);
+            return;
+          }
+          const map = { 1: [], 2: [] };
+          (fp || []).forEach((f, i) => {
+            map[i + 1] = (rows || [])
+              .filter((pin) => pin.floorplan_id === f.id)
+              .map((pin) => ({
+                ...pin,
+                x: Number(pin.x),
+                y: Number(pin.y),
+                code: pin.code,
+                photos: (pin.photos || [])
+                  .map((photo) => ({
+                    ...photo,
+                    url: photo.image_url,
+                    author_name: photo.uploaded_by_name || "Thành viên",
+                  }))
+                  .sort(
+                    (a, b) =>
+                      new Date(b.created_at || 0) - new Date(a.created_at || 0),
+                  ),
+              }));
+          });
+          setPinsByFloor(map);
+          setSelectedId(map[1]?.[0]?.id || null);
+        }
+      } catch (error) {
+        if (alive) setNotice("Lỗi tải dữ liệu bản đồ: " + error.message);
+      } finally {
+        if (alive) setMapReady(true);
       }
     })();
+    return () => {
+      alive = false;
+    };
   }, [session]);
   useEffect(() => {
-    if (!wrapRef.current) return;
-    const obs = new ResizeObserver((entries) => {
-      const w = entries[0].contentRect.width;
-      const isMobile = window.matchMedia("(max-width: 800px)").matches;
+    const wrap = wrapRef.current;
+    if (!wrap) return;
 
-      // Trên điện thoại: giữ nguyên tỷ lệ ảnh và cho sơ đồ vừa đúng bề ngang.
-      // Trên màn hình lớn: giữ chiều cao khung như giao diện hiện tại.
-      const mobileHeight =
-        image?.width && image?.height
-          ? Math.round((w * image.height) / image.width)
-          : Math.max(220, w * 0.68);
+    const updateStageSize = () => {
+      const element = wrapRef.current;
+      if (!element) return;
 
-      setStageSize({
-        width: w,
-        height: isMobile
-          ? Math.max(180, Math.min(900, mobileHeight))
-          : Math.max(330, Math.min(650, w * 0.68)),
+      const mobile = window.matchMedia("(max-width: 800px)").matches;
+      const containerWidth = Math.round(element.getBoundingClientRect().width);
+      const height = mobile
+        ? Math.round(element.getBoundingClientRect().height)
+        : Math.max(330, Math.min(650, containerWidth * 0.68));
+      // On phones, keep the drawing wider than the viewport so it can be
+      // explored with a real horizontal scrollbar instead of shrinking to fit.
+      const width = mobile ? Math.max(containerWidth, 800) : containerWidth;
+
+      if (containerWidth <= 0 || width <= 0 || height <= 0) return;
+
+      setStageSize((current) => {
+        const next = {
+          width: Math.max(1, width),
+          height: Math.max(1, height),
+        };
+        return current.width === next.width && current.height === next.height
+          ? current
+          : next;
       });
-    });
-    obs.observe(wrapRef.current);
-    return () => obs.disconnect();
+    };
+
+    const observer = new ResizeObserver(updateStageSize);
+    observer.observe(wrap);
+    window.addEventListener("resize", updateStageSize);
+    window.addEventListener("orientationchange", updateStageSize);
+    updateStageSize();
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateStageSize);
+      window.removeEventListener("orientationchange", updateStageSize);
+    };
   }, [image]);
+
   const fitted = useMemo(() => {
     if (!image) return { width: stageSize.width, height: stageSize.height };
+    const inset = isMobile ? 10 : 0;
+    const availableWidth = Math.max(1, stageSize.width - inset * 2);
+    const availableHeight = Math.max(1, stageSize.height - inset * 2);
     const ratio = Math.min(
-      stageSize.width / image.width,
-      stageSize.height / image.height,
+      availableWidth / image.width,
+      availableHeight / image.height,
     );
     return { width: image.width * ratio, height: image.height * ratio };
-  }, [image, stageSize]);
+  }, [image, stageSize, isMobile]);
   const imageX = (stageSize.width - fitted.width) / 2;
   const imageY = (stageSize.height - fitted.height) / 2;
   const currentFloor = floorplans[floor - 1];
@@ -624,7 +672,7 @@ function App() {
         <div className="auth-card">Đang kiểm tra phiên đăng nhập…</div>
       </div>
     );
-  if (isSupabaseConfigured && session && !profile)
+  if (isSupabaseConfigured && authReady && session && !profile)
     return (
       <div className="auth-screen">
         <div className="auth-card">
@@ -632,6 +680,12 @@ function App() {
           <p>Liên hệ Admin để được gán vai trò.</p>
           <button onClick={signOut}>Đăng xuất</button>
         </div>
+      </div>
+    );
+  if (isSupabaseConfigured && session && !mapReady)
+    return (
+      <div className="auth-screen">
+        <div className="auth-card">Đang tải mặt bằng và vị trí Pin…</div>
       </div>
     );
 

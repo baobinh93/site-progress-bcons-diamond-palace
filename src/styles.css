@@ -830,7 +830,6 @@ footer {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
 }
 .photo-actions button:not(.text-danger) {
   border: 1px solid #e7d28a;
@@ -1108,111 +1107,41 @@ footer {
   gap: 9px;
 }
 
-/* Mobile refinements: giữ thanh đăng nhập ở góc phải và bản vẽ vừa bề ngang */
-@media (max-width: 700px) {
-  .topbar {
-    min-height: 64px;
-    height: auto;
-    padding: 10px 12px;
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .brand {
-    flex: 1 1 auto;
-    min-width: 0;
-    gap: 8px;
-  }
-
-  .brand-mark {
-    flex: 0 0 34px;
-    width: 34px;
-    height: 34px;
-  }
-
-  .brand > div:last-child {
-    min-width: 0;
-  }
-
-  .brand strong,
-  .brand small {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .account-tools {
-    flex: 0 0 auto;
-    width: auto;
-    max-width: 52%;
-    margin-left: auto;
-    justify-content: flex-end;
-    flex-wrap: nowrap;
-    gap: 6px;
-  }
-
-  .account-tools button {
-    flex: 0 0 auto;
-    white-space: nowrap;
-    padding: 8px 10px;
-    font-size: 11px;
-  }
-
-  .role-chip {
-    min-width: 0;
-    max-width: 110px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    overflow-wrap: normal;
-    font-size: 10px;
-  }
-
+/* Mobile floorplan: give the wrapper a real height before measuring the Konva Stage. */
+@media (max-width: 800px) {
   .canvas-wrap {
     width: 100%;
-    touch-action: pan-y;
+    height: 62vh;
+    height: 62dvh;
+    min-height: 280px;
+    max-height: 560px;
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    position: relative;
+    touch-action: pan-x pan-y;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: auto;
+    scrollbar-color: #e66b38 #dce4e7;
   }
 
   .canvas-wrap canvas {
     display: block;
-    width: 100% !important;
-    max-width: 100%;
+    max-width: none;
   }
 
-  .plan-panel,
-  .workspace,
-  .canvas-wrap {
-    min-width: 0;
+  .canvas-wrap::-webkit-scrollbar {
+    height: 12px;
   }
 
-  .panel-head {
-    gap: 8px;
+  .canvas-wrap::-webkit-scrollbar-track {
+    background: #dce4e7;
+    border-radius: 8px;
   }
 
-  .zoom-tools {
-    flex: 0 0 auto;
-  }
-}
-
-@media (max-width: 380px) {
-  .brand strong {
-    font-size: 10px;
-    letter-spacing: 0.8px;
-  }
-
-  .brand small {
-    font-size: 8px;
-  }
-
-  .account-tools {
-    max-width: 48%;
-  }
-
-  .account-tools button {
-    padding: 7px 8px;
-    font-size: 10px;
+  .canvas-wrap::-webkit-scrollbar-thumb {
+    background: #e66b38;
+    border: 2px solid #dce4e7;
+    border-radius: 8px;
   }
 }
